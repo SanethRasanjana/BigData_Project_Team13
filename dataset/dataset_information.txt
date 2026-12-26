@@ -1,0 +1,20 @@
+Dataset Information
+===================
+
+File Name: events_balanced_48600.csv
+Location: dataset/events_balanced_48600.csv
+Records: 48,600 rows
+
+Columns:
+- event_time: Timestamp of the event (UTC)
+- event_type: Type of user interaction (e.g., view, cart, purchase)
+- product_id: Unique identifier of the product
+- category_id: Unique identifier of the product category
+- category_code: Hierarchical category taxonomy code
+- brand: Brand name of the product
+- price: Product price
+- user_id: Unique identifier of the user
+- user_session: Session identifier for user interactions
+
+Original Dataset Source / Reference:
+- [Add original dataset download URL / citation here]
