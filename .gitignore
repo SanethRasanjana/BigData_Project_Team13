@@ -1,0 +1,46 @@
+# Python bytecode & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Environment variables & secrets
+.env
+.streamlit/secrets.toml
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# PySpark / Hadoop local runtime & warehouse artifacts
+spark-warehouse/
+metastore_db/
+derby.log
+.*.crc
+*.log
+logs/
+
+# Large raw archives & intermediate Parquet outputs
+dataset/raw/
+dataset/processed/
+*.parquet
+*.zip
+*.tar.gz
+!dataset/events_balanced_48600.csv
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Keep folder placeholders tracked
+!.gitkeep

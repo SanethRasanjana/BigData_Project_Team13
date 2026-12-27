@@ -1,0 +1,21 @@
+# Core Big Data Processing (PySpark, Spark SQL, Spark MLlib)
+pyspark>=3.5.0
+pyarrow>=14.0.0
+
+# Data Manipulation & Utilities
+pandas>=2.1.0
+numpy>=1.26.0
+scikit-learn>=1.3.0
+
+# Visualization & Reporting
+matplotlib>=3.8.0
+seaborn>=0.13.0
+plotly>=5.18.0
+
+# Interactive Review Dashboard
+streamlit>=1.31.0
+
+# Jupyter Notebook Environment
+jupyter>=1.0.0
+notebook>=7.0.0
+ipykernel>=6.29.0
