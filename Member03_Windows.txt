@@ -1,0 +1,147 @@
+"""Team 13. Native Windows launcher. Run with the project's Python, using smoke or run."""
+from pathlib import Path
+import datetime, hashlib, os, re, runpy, shutil, subprocess, sys, tempfile, urllib.request
+
+ROOT = Path(__file__).resolve().parent
+CODE = ROOT / "source_code/member03"
+INPUT = ROOT / "dataset/events_balanced_48600.csv"
+BASE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Team13GBT"
+JAR = BASE / "hadoop-bare-naked-local-fs-0.1.0.jar"
+URL = "https://repo.maven.apache.org/maven2/com/globalmentor/hadoop-bare-naked-local-fs/0.1.0/" + JAR.name
+EXPECTED = "e0cc30fb0531eb0b59468dc0abf5b257533d2365b5e9f45e795edd707aa78c62"
+FS = "com.globalmentor.apache.hadoop.fs.BareLocalFileSystem"
+
+
+def require(ok, reason):
+    if not ok:
+        raise SystemExit(reason)
+
+
+def java17():
+    roots = [Path(os.environ["JAVA_HOME"])] if os.environ.get("JAVA_HOME") else []
+    for key in ["ProgramFiles", "LOCALAPPDATA"]:
+        if os.environ.get(key):
+            for folder in ["Eclipse Adoptium", "Java", "Microsoft", "Programs/Eclipse Adoptium"]:
+                roots.extend(sorted((Path(os.environ[key]) / folder).glob("jdk-17*"), reverse=True))
+    for root in roots:
+        exe = root / "bin" / ("java.exe" if os.name == "nt" else "java")
+        if exe.is_file():
+            result = subprocess.run([str(exe), "-version"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            if result.returncode == 0 and re.search(rb'version "17[."]',result.stdout):
+                return root
+    raise SystemExit("Java 17 missing. Set JAVA_HOME to the Temurin 17 installation folder.")
+
+
+def configure():
+    import pyspark
+    require(pyspark.__version__ == "3.5.3", "Use your .venv-GBT Python with PySpark 3.5.3.")
+    spark = Path(pyspark.__file__).parent
+    for name in ["HADOOP_HOME","HADOOP_CONF_DIR","YARN_CONF_DIR","SPARK_CONF_DIR",
+                 "SPARK_ENV_LOADED","SPARK_SUBMIT_OPTS","PYSPARK_SUBMIT_ARGS",
+                 "PYSPARK_GATEWAY_PORT","PYSPARK_GATEWAY_SECRET"]:
+        os.environ.pop(name,None)
+    jdk = java17()
+    print("Java 17 selected:",jdk,flush=True)
+    BASE.mkdir(parents=True,exist_ok=True)
+    payload = JAR.read_bytes() if JAR.exists() else urllib.request.urlopen(URL,timeout=60).read()
+    require(hashlib.sha256(payload).hexdigest()==EXPECTED, "Adapter verification failed. Stopping before Spark starts.")
+    if not JAR.exists():
+        JAR.write_bytes(payload)
+    conf = BASE/"conf"
+    conf.mkdir(exist_ok=True)
+    (conf/"core-site.xml").write_text(
+        f"<configuration><property><name>fs.file.impl</name><value>{FS}</value></property></configuration>\n",
+        encoding="utf-8")
+    (conf/"spark-defaults.conf").write_text(
+        f"spark.driver.extraClassPath {JAR.as_posix()}\nspark.hadoop.fs.file.impl {FS}\n",
+        encoding="utf-8")
+    os.environ.update(JAVA_HOME=str(jdk),SPARK_HOME=str(spark),SPARK_CONF_DIR=str(conf),
+                      SPARK_LOCAL_IP="127.0.0.1", PYTHONUTF8="1",
+                      PATH=os.pathsep.join([str(jdk/"bin"),str(Path(sys.executable).parent),os.environ["PATH"]]))
+    print("Local filesystem adapter verified. PySpark",pyspark.__version__,flush=True)
+
+
+def child(script):
+    # Keep the Windows Spark batch files from splitting the full Python path at spaces.
+    script = Path(script).resolve()
+    sys.path.insert(0, str(script.parent))
+    import pipeline
+    os.environ["PYSPARK_PYTHON"] = os.environ["PYSPARK_DRIVER_PYTHON"] = Path(sys.executable).name
+    original = pipeline.session
+    def checked():
+        spark = original()
+        ctx = spark.sparkContext
+        jvm = ctx._jvm
+        version = jvm.java.lang.System.getProperty("java.version")
+        impl = jvm.org.apache.hadoop.fs.FileSystem.getLocal(ctx._jsc.hadoopConfiguration()).getClass().getName()
+        print("Spark JVM:",version,"| Filesystem:",impl,flush=True)
+        if not version.startswith("17.") or impl != FS:
+            spark.stop()
+            sys.exit("Unexpected JVM or filesystem. Check the launch log.")
+        return spark
+    pipeline.session = checked
+    sys.argv = [str(script)]
+    runpy.run_path(str(script),run_name="__main__")
+
+
+def execute(mode):
+    for p in [CODE/"pipeline.py", CODE/"smoke.py", CODE/"run.py", CODE/"audit_sample.py", INPUT]:
+        require(p.is_file(),f"Missing {p}. Put the launcher in Big Data Project beside requirements-member03.txt.")
+    configure()
+    log = BASE/(mode+".log")
+    print("Full log:",log,flush=True)
+    with tempfile.TemporaryDirectory(dir=BASE,prefix="work-",ignore_cleanup_errors=True) as folder:
+        work = Path(folder)
+        dest=work/"source_code/member03"
+        dest.mkdir(parents=True)
+        for f in CODE.glob("*.py"):
+            shutil.copyfile(f,dest/f.name)
+        os.environ.update(TEMP=str(work),TMP=str(work),TMPDIR=str(work))
+        with log.open("w",encoding="utf-8") as output:
+            def task(*args):
+                cmd = [sys.executable,"-u",*map(str,args)]
+                proc = subprocess.Popen(cmd,cwd=work,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                                        encoding="utf-8",errors="replace")
+                for line in proc.stdout:
+                    output.write(line)
+                    output.flush()
+                    if line.startswith(("Spark JVM:","Step ","Ran ","OK","PREP PASS","SMOKE PASS","PASS |")):
+                        print(line.rstrip(),flush=True)
+                require(proc.wait()==0, f"Stopped during {args[-1]}. See {log} for the complete output.")
+            if mode=="smoke":
+                task("-m","unittest","discover","-s",dest,"-p","test_*.py","-v")
+                task(__file__ if Path(__file__).is_absolute() else ROOT/Path(__file__).name,"_child",dest/"smoke.py")
+                print("C4 COMPLETE")
+                return
+            (work/"dataset").mkdir()
+            shutil.copyfile(INPUT,work/"dataset"/INPUT.name)
+            task(Path(__file__).resolve(),"_child",dest/"run.py")
+            task(dest/"audit_sample.py")
+        local=ROOT/"member03_runs"
+        local.mkdir(exist_ok=True)
+        target=local/"guide"
+        stamp=datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        staging=local/("staging-"+stamp)
+        shutil.copytree(work/"member03_runs/guide",staging,copy_function=shutil.copyfile)
+        backup=local/("guide-before-"+stamp)
+        if target.exists():
+            target.rename(backup)
+            print("Saved previous run:",backup)
+        try:
+            staging.rename(target)
+        except OSError:
+            if backup.exists() and not target.exists():
+                backup.rename(target)
+            raise
+        print("PART D VERIFIED | member03_runs/guide/results/metrics.json")
+
+
+if __name__=="__main__":
+    if len(sys.argv)==3 and sys.argv[1]=="_child":
+        child(sys.argv[2])
+    else:
+        require(len(sys.argv)==2 and sys.argv[1] in ("smoke","run"),"Use smoke or run.")
+        try:
+            execute(sys.argv[1])
+        except (OSError,ImportError) as error:
+            sys.exit("Setup or file operation failed: "+str(error))
