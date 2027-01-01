@@ -44,3 +44,13 @@ Thumbs.db
 
 # Keep folder placeholders tracked
 !.gitkeep
+
+# Team 13 - Member 03 GBT environment
+.venv-GBT/
+
+# Generated Spark data, trained models and predictions
+member03_runs/
+
+# Temporary local experiment files
+.sparkStaging/
+spark-events/
